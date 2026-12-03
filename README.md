@@ -100,6 +100,20 @@ The harness exits successfully only when the agent reports `complete` and CDP
 independently verifies the expected field values, selection, scroll position,
 and completion state. It does not use the user's normal Chrome profile.
 
+To run the same real local-model loop through the OpenClaw plugin runtime:
+
+```bash
+.venv/bin/python scripts/verify_local_browser_loop.py --runner openclaw-plugin
+```
+
+## OpenClaw integration
+
+[`integrations/openclaw-local-action`](integrations/openclaw-local-action)
+contains a native OpenClaw tool plugin. It gives an OpenClaw workspace one
+schema-bound `local_browser_task` tool while preserving this project's policy
+checks and Screen Agent's bounded execution. Tasks use stdin so their contents
+do not appear in the child process argument list.
+
 ## License
 
 MIT

@@ -19,7 +19,10 @@ the owner task names a completion condition or indicator and it is visible in th
 observation, return complete instead of interacting with that indicator. Use the submit action,
 not click, when the next step submits a form. A RUNTIME EXECUTION RECORD under the owner task is a
 trusted record of actions that actually executed; do not repeat a recorded step unless the current
-observation explicitly shows that it failed."""
+observation explicitly shows that it failed. If the owner task requests only one action and that
+action appears in the runtime record as executed successfully, you MUST return complete. Example:
+OWNER TASK "Click the Test Button" plus "Step 1: click executed successfully" means status complete,
+not another click."""
 
 PLANNER_SCHEMA = {
     "type": "object",

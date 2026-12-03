@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from .executor import ScreenAgentExecutor
 from .loop import AgentLoop
 from .ollama import OllamaPlanner
 from .policy import Policy
+
+MAX_TASK_LENGTH = 10_000
 
 
 def parser() -> argparse.ArgumentParser:
@@ -19,7 +22,12 @@ def parser() -> argparse.ArgumentParser:
     check.set_defaults(handler=check_command)
 
     run = subcommands.add_parser("run", help="Plan and optionally execute a bounded task")
-    run.add_argument("task")
+    run.add_argument("task", nargs="?")
+    run.add_argument(
+        "--task-stdin",
+        action="store_true",
+        help="Read the task from stdin so it is not exposed in process arguments.",
+    )
     target = run.add_mutually_exclusive_group(required=True)
     target.add_argument("--target-url")
     target.add_argument("--target-title")
@@ -52,6 +60,7 @@ def check_command(args: argparse.Namespace) -> int:
 
 
 def run_command(args: argparse.Namespace) -> int:
+    task = task_from_args(args)
     policy = Policy.load(args.policy)
     planner = OllamaPlanner(
         policy.models.ollama_url,
@@ -61,7 +70,7 @@ def run_command(args: argparse.Namespace) -> int:
     executor = ScreenAgentExecutor(policy.screen_agent)
     loop = AgentLoop(policy, planner, executor)
     result = loop.run(
-        args.task,
+        task,
         args.target_url,
         args.target_title,
         execute=args.execute,
@@ -69,6 +78,23 @@ def run_command(args: argparse.Namespace) -> int:
     )
     print(json.dumps(result.__dict__, indent=2))
     return 0 if result.status in {"complete", "dry-run"} else 2
+
+
+def task_from_args(args: argparse.Namespace) -> str:
+    if args.task_stdin and args.task is not None:
+        raise ValueError("Use either a task argument or --task-stdin, not both")
+    if args.task_stdin:
+        task = sys.stdin.read()
+    elif args.task is not None:
+        task = args.task
+    else:
+        raise ValueError("run requires a task argument or --task-stdin")
+    task = task.strip()
+    if not task:
+        raise ValueError("task must not be empty")
+    if len(task) > MAX_TASK_LENGTH:
+        raise ValueError(f"task exceeds {MAX_TASK_LENGTH} characters")
+    return task
 
 
 def main() -> int:

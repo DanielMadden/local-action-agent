@@ -12,8 +12,12 @@ venv/
 .env
 .env.*
 !.env.example
+config/policy.toml
 *.log
 run-output/
 screenshots/
 artifacts/
+.screen-agent/
+integrations/openclaw-local-action/node_modules/
+integrations/openclaw-local-action/*.tgz
 .DS_Store

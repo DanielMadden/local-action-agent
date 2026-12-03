@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import json
 import os
@@ -19,7 +20,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCREEN_ROOT = Path("/Users/danielmadden/Documents/Programming/tools/screen-agent")
 SCREEN_HARNESS = SCREEN_ROOT / "scripts/verify_dom_fixture.py"
-CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+CHROME_APP_NAME = "Google Chrome for Testing.app"
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Verify the local-model browser loop through the CLI or OpenClaw plugin."
+    )
+    parser.add_argument(
+        "--runner",
+        choices=("direct", "openclaw-plugin"),
+        default="direct",
+    )
+    return parser.parse_args()
+
+
 def load_screen_harness():
     spec = importlib.util.spec_from_file_location("screen_fixture_harness", SCREEN_HARNESS)
     if spec is None or spec.loader is None:
@@ -35,10 +50,19 @@ def available_port() -> int:
         return int(listener.getsockname()[1])
 
 
-def fixture_target(debug_port: int) -> dict:
-    targets = json.loads(
-        urllib.request.urlopen(f"http://127.0.0.1:{debug_port}/json/list").read()
+def find_test_chrome() -> Path:
+    override = os.environ.get("SCREEN_AGENT_TEST_CHROME")
+    if override:
+        return Path(override).expanduser()
+    cache = Path.home() / "Library/Caches/ms-playwright"
+    candidates = sorted(
+        cache.glob(f"chromium-*/chrome-mac-arm64/{CHROME_APP_NAME}/Contents/MacOS/Google Chrome for Testing")
     )
+    return candidates[-1] if candidates else Path("/missing/chrome-for-testing")
+
+
+def fixture_target(debug_port: int) -> dict:
+    targets = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{debug_port}/json/list").read())
     for target in targets:
         if target.get("type") == "page" and "safe-agent-fixture.html" in target.get("url", ""):
             return target
@@ -46,8 +70,14 @@ def fixture_target(debug_port: int) -> dict:
 
 
 def main() -> int:
-    if not CHROME.exists():
-        print(f"Chrome not found at {CHROME}", file=sys.stderr)
+    args = parse_args()
+    chrome_binary = find_test_chrome()
+    if not chrome_binary.exists():
+        print(
+            "Chrome for Testing was not found in the Playwright cache; "
+            "set SCREEN_AGENT_TEST_CHROME to its executable path",
+            file=sys.stderr,
+        )
         return 2
     harness = load_screen_harness()
     bridge_port = available_port()
@@ -55,6 +85,17 @@ def main() -> int:
     debug_port = available_port()
     runtime_dir = Path(tempfile.mkdtemp(prefix="local-action-agent-e2e-"))
     profile_dir = runtime_dir / "chrome-profile"
+    extension_dir = runtime_dir / "screen-agent-extension"
+    shutil.copytree(SCREEN_ROOT / "extension/chrome-extension", extension_dir)
+    worker_path = extension_dir / "service_worker.js"
+    worker_path.write_text(
+        worker_path.read_text(encoding="utf-8").replace(
+            'const BRIDGE_ORIGIN = "http://127.0.0.1:8765";',
+            f'const BRIDGE_ORIGIN = "http://127.0.0.1:{bridge_port}";',
+            1,
+        ),
+        encoding="utf-8",
+    )
     policy_path = runtime_dir / "policy.toml"
     policy_path.write_text(
         f'''version = 1
@@ -119,9 +160,12 @@ allow_subdomains = false
         fixture_url = f"http://127.0.0.1:{fixture_port}/safe-agent-fixture.html"
         chrome = subprocess.Popen(
             [
-                str(CHROME),
+                str(chrome_binary),
                 f"--user-data-dir={profile_dir}",
                 f"--remote-debugging-port={debug_port}",
+                f"--load-extension={extension_dir}",
+                f"--disable-extensions-except={extension_dir}",
+                "--use-mock-keychain",
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--new-window",
@@ -161,55 +205,6 @@ allow_subdomains = false
                 time.sleep(0.1)
             else:
                 raise RuntimeError("Fixture page did not finish loading")
-            content = (SCREEN_ROOT / "extension/chrome-extension/content.js").read_text(
-                encoding="utf-8"
-            )
-            content = content.replace(
-                'const BRIDGE_ORIGIN = "http://127.0.0.1:8765";',
-                f'const BRIDGE_ORIGIN = "http://127.0.0.1:{bridge_port}";',
-                1,
-            )
-            harness.cdp_value(
-                cdp.call(
-                    "Runtime.evaluate",
-                    {
-                        "expression": f"{content}\nreport()",
-                        "awaitPromise": True,
-                        "returnByValue": True,
-                    },
-                )
-            )
-            report_probe = None
-            for _ in range(20):
-                report_probe = harness.cdp_value(
-                    cdp.call(
-                        "Runtime.evaluate",
-                        {
-                            "expression": """
-                            (async () => {
-                              const response = await fetch(`${BRIDGE_ORIGIN}/report`, {
-                                method: 'POST',
-                                headers: BRIDGE_HEADERS,
-                                body: JSON.stringify({
-                                  url: location.href,
-                                  title: document.title,
-                                  timestamp: new Date().toISOString(),
-                                  candidates: collectCandidates()
-                                })
-                              });
-                              return {status: response.status, candidates: collectCandidates().length};
-                            })()
-                            """,
-                            "awaitPromise": True,
-                            "returnByValue": True,
-                        },
-                    )
-                )
-                if report_probe and report_probe.get("status") == 200:
-                    break
-                time.sleep(0.1)
-            else:
-                raise RuntimeError(f"Fixture report probe failed: {report_probe!r}")
         finally:
             cdp.close()
 
@@ -238,10 +233,12 @@ allow_subdomains = false
             time.sleep(0.2)
         else:
             registry_path = runtime_dir / "dom/tabs.json"
-            registry = registry_path.read_text(encoding="utf-8") if registry_path.exists() else "missing"
-            health = urllib.request.urlopen(
-                f"http://127.0.0.1:{bridge_port}/health"
-            ).read().decode()
+            registry = (
+                registry_path.read_text(encoding="utf-8") if registry_path.exists() else "missing"
+            )
+            health = (
+                urllib.request.urlopen(f"http://127.0.0.1:{bridge_port}/health").read().decode()
+            )
             raise RuntimeError(
                 "Fixture DOM did not reach Screen Agent:\n"
                 f"{last_inspect}\nhealth={health}\nregistry={registry}"
@@ -254,8 +251,34 @@ allow_subdomains = false
             "so move to the next one without repeating it. When Workflow Complete is visible, "
             "report complete without clicking it."
         )
-        result = subprocess.run(
-            [
+        if args.runner == "openclaw-plugin":
+            plugin_root = ROOT / "integrations/openclaw-local-action"
+            command = [
+                str(plugin_root / "node_modules/node/bin/node"),
+                str(plugin_root / "scripts/invoke-runtime.mjs"),
+            ]
+            input_text = json.dumps(
+                {
+                    "params": {
+                        "task": task,
+                        "targetUrl": fixture_url,
+                        "mode": "execute",
+                        "approveConsequential": True,
+                    },
+                    "config": {
+                        "commandPath": str(ROOT / ".venv/bin/local-action-agent"),
+                        "policyPath": str(policy_path),
+                        "workingDirectory": str(ROOT),
+                        "screenAgentDomStatePath": env["SCREEN_AGENT_DOM_STATE_PATH"],
+                        "screenAgentDomRegistryPath": env["SCREEN_AGENT_DOM_REGISTRY_PATH"],
+                        "allowExecution": True,
+                        "allowConsequential": True,
+                        "timeoutSeconds": 300,
+                    },
+                }
+            )
+        else:
+            command = [
                 str(ROOT / ".venv/bin/local-action-agent"),
                 "--policy",
                 str(policy_path),
@@ -265,13 +288,17 @@ allow_subdomains = false
                 fixture_url,
                 "--execute",
                 "--approve-consequential",
-            ],
+            ]
+            input_text = None
+        result = subprocess.run(
+            command,
             check=False,
             cwd=ROOT,
             env=env,
             text=True,
+            input=input_text,
             capture_output=True,
-            timeout=300,
+            timeout=330,
         )
 
         cdp = harness.CdpClient(fixture_target(debug_port)["webSocketDebuggerUrl"])
@@ -306,6 +333,7 @@ allow_subdomains = false
         )
         output = {
             "ok": expected,
+            "runner": args.runner,
             "agent": agent_result,
             "page": page_state,
             "stderr": result.stderr.strip(),
