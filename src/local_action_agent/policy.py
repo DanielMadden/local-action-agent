@@ -33,6 +33,7 @@ class ScreenAgentPolicy:
 class AuthorityPolicy:
     allowed_actions: frozenset[str]
     denied_actions: frozenset[str]
+    confirmation_required_actions: frozenset[str]
     allowed_domains: tuple[str, ...]
     denied_domains: tuple[str, ...]
     allow_subdomains: bool
@@ -54,7 +55,22 @@ class AuthorityPolicy:
             return False, f"domain {host!r} is explicitly denied"
         if not any(self._matches(host, allowed) for allowed in self.allowed_domains):
             return False, f"domain {host!r} is not allowed"
+        if proposal.action == "navigate":
+            destination_host = (
+                urlparse(proposal.destination_url or "").hostname or ""
+            ).lower().rstrip(".")
+            if any(self._matches(destination_host, denied) for denied in self.denied_domains):
+                return False, f"destination domain {destination_host!r} is explicitly denied"
+            if not any(
+                self._matches(destination_host, allowed) for allowed in self.allowed_domains
+            ):
+                return False, f"destination domain {destination_host!r} is not allowed"
         return True, "allowed by owner policy"
+
+    def requires_confirmation(self, proposal: Proposal) -> bool:
+        return proposal.action in self.confirmation_required_actions or (
+            proposal.action == "press" and proposal.key == "Enter"
+        )
 
     def _matches(self, host: str, rule: str) -> bool:
         normalized = rule.lower().rstrip(".")
@@ -101,6 +117,9 @@ class Policy:
             authority=AuthorityPolicy(
                 allowed_actions=frozenset(authority.get("allowed_actions", [])),
                 denied_actions=frozenset(authority.get("denied_actions", [])),
+                confirmation_required_actions=frozenset(
+                    authority.get("confirmation_required_actions", [])
+                ),
                 allowed_domains=tuple(authority.get("allowed_domains", [])),
                 denied_domains=tuple(authority.get("denied_domains", [])),
                 allow_subdomains=bool(authority.get("allow_subdomains", False)),
@@ -118,8 +137,14 @@ class Policy:
             raise ValueError("default_mode must be dry-run or execute")
         if self.screen_agent.backend not in {"dom", "accessibility", "window-vision", "cursor"}:
             raise ValueError("unsupported Screen Agent backend")
+        if self.screen_agent.backend != "dom" and (
+            self.authority.allowed_actions - {"click"}
+        ):
+            raise ValueError("typed browser actions currently require screen_agent.backend='dom'")
         if self.screen_agent.backend == "cursor" and not self.screen_agent.allow_cursor_fallback:
             raise ValueError("cursor backend requires allow_cursor_fallback=true")
         overlap = self.authority.allowed_actions & self.authority.denied_actions
         if overlap:
             raise ValueError(f"actions cannot be both allowed and denied: {sorted(overlap)}")
+        if not self.authority.confirmation_required_actions <= self.authority.allowed_actions:
+            raise ValueError("confirmation-required actions must also be allowed")

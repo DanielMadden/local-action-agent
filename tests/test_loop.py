@@ -16,7 +16,14 @@ def policy(max_steps=3, repeats=1):
         RuntimePolicy(max_steps, repeats, "dry-run"),
         ModelPolicy("model", "http://localhost:11434", 10),
         ScreenAgentPolicy("screen-agent", "dom", False),
-        AuthorityPolicy(frozenset({"click"}), frozenset(), ("example.com",), (), False),
+        AuthorityPolicy(
+            frozenset({"click", "submit"}),
+            frozenset(),
+            frozenset({"submit"}),
+            ("example.com",),
+            (),
+            False,
+        ),
     )
 
 
@@ -38,7 +45,7 @@ class FakeExecutor:
     def propose(self, proposal):
         return CommandResult(0, "proposal", "")
 
-    def execute(self, proposal):
+    def execute(self, proposal, approve_consequential=False):
         self.executions += 1
         return CommandResult(0, "executed", "")
 
@@ -80,4 +87,14 @@ def test_policy_denial_prevents_execution():
         "advance", "https://example.com", None, execute=True
     )
     assert result.status == "denied"
+    assert executor.executions == 0
+
+
+def test_submit_requires_explicit_consequential_approval():
+    executor = FakeExecutor()
+    submit = Proposal("act", "submit", "submit form", "https://example.com", None, "done")
+    result = AgentLoop(policy(), FakePlanner([submit]), executor).run(
+        "submit", "https://example.com", None, execute=True
+    )
+    assert result.status == "confirmation-required"
     assert executor.executions == 0

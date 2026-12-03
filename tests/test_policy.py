@@ -6,6 +6,7 @@ def authority(**overrides):
     values = {
         "allowed_actions": frozenset({"click"}),
         "denied_actions": frozenset(),
+        "confirmation_required_actions": frozenset({"submit"}),
         "allowed_domains": ("example.com",),
         "denied_domains": (),
         "allow_subdomains": False,
@@ -40,3 +41,30 @@ def test_deny_wins():
 def test_title_only_action_fails_closed():
     value = Proposal("act", "click", "click Continue", None, "Page", "advance")
     assert authority().decide(value)[0] is False
+
+
+def test_submit_requires_confirmation():
+    value = Proposal("act", "submit", "submit form", "https://example.com", None, "done")
+    assert authority().requires_confirmation(value) is True
+
+
+def test_navigation_destination_must_be_allowed():
+    value = Proposal(
+        "act",
+        "navigate",
+        "open destination",
+        "https://example.com",
+        None,
+        "advance",
+        destination_url="https://other.test/path",
+    )
+    allowed, reason = authority(allowed_actions=frozenset({"click", "navigate"})).decide(value)
+    assert allowed is False
+    assert "destination" in reason
+
+
+def test_press_enter_is_submission_capable():
+    value = Proposal(
+        "act", "press", "press Enter", "https://example.com", None, "advance", key="Enter"
+    )
+    assert authority().requires_confirmation(value) is True

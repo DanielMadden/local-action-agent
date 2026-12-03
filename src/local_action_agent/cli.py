@@ -28,6 +28,11 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Execute owner-policy-approved actions; otherwise stop after proposing one action",
     )
+    run.add_argument(
+        "--approve-consequential",
+        action="store_true",
+        help="Authorize a policy-confirmed consequential action such as form submission.",
+    )
     run.set_defaults(handler=run_command)
     return result
 
@@ -60,6 +65,7 @@ def run_command(args: argparse.Namespace) -> int:
         args.target_url,
         args.target_title,
         execute=args.execute,
+        approve_consequential=args.approve_consequential,
     )
     print(json.dumps(result.__dict__, indent=2))
     return 0 if result.status in {"complete", "dry-run"} else 2

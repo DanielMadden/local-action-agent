@@ -14,7 +14,7 @@ class Planner(Protocol):
 class Executor(Protocol):
     def observe(self, target_url: str | None, target_title: str | None): ...
     def propose(self, proposal: Proposal): ...
-    def execute(self, proposal: Proposal): ...
+    def execute(self, proposal: Proposal, approve_consequential: bool = False): ...
 
 
 @dataclass(frozen=True)
@@ -36,6 +36,7 @@ class AgentLoop:
         target_url: str | None,
         target_title: str | None,
         execute: bool = False,
+        approve_consequential: bool = False,
     ) -> RunResult:
         repeats: dict[tuple, int] = {}
         observation_result = self.executor.observe(target_url, target_title)
@@ -53,6 +54,12 @@ class AgentLoop:
             allowed, reason = self.policy.authority.decide(proposal)
             if not allowed:
                 return RunResult("denied", step - 1, reason)
+            if self.policy.authority.requires_confirmation(proposal) and not approve_consequential:
+                return RunResult(
+                    "confirmation-required",
+                    step - 1,
+                    f"{proposal.action} requires explicit consequential approval",
+                )
 
             repeats[proposal.signature] = repeats.get(proposal.signature, 0) + 1
             if repeats[proposal.signature] > self.policy.runtime.max_repeated_actions:
@@ -64,11 +71,17 @@ class AgentLoop:
             if not execute:
                 return RunResult("dry-run", 0, reason)
 
-            action_result = self.executor.execute(proposal)
+            action_result = self.executor.execute(
+                proposal,
+                approve_consequential=approve_consequential,
+            )
             if action_result.returncode != 0:
                 return RunResult("error", step - 1, "Screen Agent did not execute the action")
 
-            observation_result = self.executor.observe(proposal.target_url, proposal.target_title)
+            next_url = (
+                proposal.destination_url if proposal.action == "navigate" else proposal.target_url
+            )
+            observation_result = self.executor.observe(next_url, proposal.target_title)
             if observation_result.returncode != 0:
                 return RunResult("error", step, "post-action observation failed")
             observation = observation_result.stdout

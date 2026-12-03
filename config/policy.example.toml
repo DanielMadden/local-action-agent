@@ -16,8 +16,9 @@ backend = "dom"
 allow_cursor_fallback = false
 
 [authority]
-allowed_actions = ["click"]
-denied_actions = ["type", "submit", "upload", "download", "send", "delete", "purchase", "shell"]
+allowed_actions = ["click", "type", "select", "scroll", "press", "navigate", "submit"]
+denied_actions = ["upload", "download", "send", "delete", "purchase", "shell"]
+confirmation_required_actions = ["submit"]
 allowed_domains = ["example.com", "localhost", "127.0.0.1"]
 allow_subdomains = false
 

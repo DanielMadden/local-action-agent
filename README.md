@@ -9,7 +9,7 @@ workflow. It also does not trust a model to grant itself permissions.
 
 ## Current release
 
-Version 0.1 provides:
+The current development release provides:
 
 - Ollama planner support
 - strict JSON action proposals
@@ -19,11 +19,13 @@ Version 0.1 provides:
 - Screen Agent DOM/Accessibility/vision/cursor adapters
 - one action per observation
 - step and repeated-action limits
+- typed click, type, select, scroll, press, navigate, and submit proposals
+- separate consequential approval for submission
 - no shell command surface exposed to the model
 
-The initial executable action vocabulary is intentionally limited to `click`.
-Typing, submission, downloads, uploads, messages, and shell tools are roadmap
-items that require their own typed policies and tests.
+Screen Agent's DOM bridge now executes the typed browser actions. Uploads,
+downloads, messages, and shell tools remain future capabilities requiring their
+own typed policies and tests.
 
 ## Requirements
 
@@ -78,17 +80,11 @@ advance the task; code decides whether that action is within the authority the
 owner granted.
 
 See [`docs/architecture.md`](docs/architecture.md) and
-[`docs/security.md`](docs/security.md).
+[`docs/security.md`](docs/security.md). The complete phased product plan is in
+[`docs/roadmap.md`](docs/roadmap.md).
 
-## Roadmap
-
-- typed `type`, `select`, `scroll`, and `navigate` actions
-- per-workflow authorization manifests
-- form submission and communication policies
-- OpenClaw browser adapter
-- local vision escalation through `qwen2.5vl`
-- reusable workflow recording and replay
-- fixture-based browser benchmarks across local models
+Submission requires both `--execute` and `--approve-consequential`. Ordinary
+execution permission never silently expands into submission authority.
 
 ## License
 
