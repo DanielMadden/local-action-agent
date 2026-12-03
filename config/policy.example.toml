@@ -1,0 +1,26 @@
+version = 1
+
+[runtime]
+max_steps = 8
+max_repeated_actions = 2
+default_mode = "dry-run"
+
+[models]
+planner = "qwen3-coder:30b"
+ollama_url = "http://127.0.0.1:11434"
+timeout_seconds = 180
+
+[screen_agent]
+command = "/Users/danielmadden/Documents/Programming/tools/screen-agent/.venv/bin/screen-agent"
+backend = "dom"
+allow_cursor_fallback = false
+
+[authority]
+allowed_actions = ["click"]
+denied_actions = ["type", "submit", "upload", "download", "send", "delete", "purchase", "shell"]
+allowed_domains = ["example.com", "localhost", "127.0.0.1"]
+allow_subdomains = false
+
+# Add exact hostnames only after testing them in an isolated browser profile.
+# Deny rules always win over allow rules.
+denied_domains = []

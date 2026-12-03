@@ -1,0 +1,83 @@
+
+from local_action_agent.executor import CommandResult
+from local_action_agent.loop import AgentLoop
+from local_action_agent.models import Proposal
+from local_action_agent.policy import (
+    AuthorityPolicy,
+    ModelPolicy,
+    Policy,
+    RuntimePolicy,
+    ScreenAgentPolicy,
+)
+
+
+def policy(max_steps=3, repeats=1):
+    return Policy(
+        RuntimePolicy(max_steps, repeats, "dry-run"),
+        ModelPolicy("model", "http://localhost:11434", 10),
+        ScreenAgentPolicy("screen-agent", "dom", False),
+        AuthorityPolicy(frozenset({"click"}), frozenset(), ("example.com",), (), False),
+    )
+
+
+class FakePlanner:
+    def __init__(self, proposals):
+        self.proposals = iter(proposals)
+
+    def plan(self, task, observation):
+        return next(self.proposals)
+
+
+class FakeExecutor:
+    def __init__(self):
+        self.executions = 0
+
+    def observe(self, target_url, target_title):
+        return CommandResult(0, "page state", "")
+
+    def propose(self, proposal):
+        return CommandResult(0, "proposal", "")
+
+    def execute(self, proposal):
+        self.executions += 1
+        return CommandResult(0, "executed", "")
+
+
+ACTION = Proposal("act", "click", "click Continue", "https://example.com", None, "advance")
+
+
+def test_dry_run_never_executes():
+    executor = FakeExecutor()
+    result = AgentLoop(policy(), FakePlanner([ACTION]), executor).run(
+        "advance", "https://example.com", None, execute=False
+    )
+    assert result.status == "dry-run"
+    assert executor.executions == 0
+
+
+def test_executes_then_completes():
+    executor = FakeExecutor()
+    result = AgentLoop(
+        policy(), FakePlanner([ACTION, Proposal("complete", reason="done")]), executor
+    ).run("advance", "https://example.com", None, execute=True)
+    assert result.status == "complete"
+    assert executor.executions == 1
+
+
+def test_repeated_action_stops():
+    executor = FakeExecutor()
+    result = AgentLoop(policy(repeats=1), FakePlanner([ACTION, ACTION]), executor).run(
+        "advance", "https://example.com", None, execute=True
+    )
+    assert result.status == "stagnated"
+    assert executor.executions == 1
+
+
+def test_policy_denial_prevents_execution():
+    executor = FakeExecutor()
+    denied = Proposal("act", "click", "click Continue", "https://other.test", None, "advance")
+    result = AgentLoop(policy(), FakePlanner([denied]), executor).run(
+        "advance", "https://example.com", None, execute=True
+    )
+    assert result.status == "denied"
+    assert executor.executions == 0

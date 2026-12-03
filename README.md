@@ -1,0 +1,95 @@
+# Local Action Agent
+
+Local-first browser automation where the computer owner defines the action
+policy. Ollama supplies planning; Screen Agent supplies observable, bounded Mac
+browser control.
+
+This project does not ask a hosted provider to approve an owner-authorized
+workflow. It also does not trust a model to grant itself permissions.
+
+## Current release
+
+Version 0.1 provides:
+
+- Ollama planner support
+- strict JSON action proposals
+- owner-authored TOML policy
+- exact domain allow/deny rules
+- dry-run by default
+- Screen Agent DOM/Accessibility/vision/cursor adapters
+- one action per observation
+- step and repeated-action limits
+- no shell command surface exposed to the model
+
+The initial executable action vocabulary is intentionally limited to `click`.
+Typing, submission, downloads, uploads, messages, and shell tools are roadmap
+items that require their own typed policies and tests.
+
+## Requirements
+
+- macOS
+- Python 3.11+
+- Ollama running locally
+- [Screen Agent](https://github.com/DanielMadden/screen-agent)
+- Screen Agent's Chrome DOM bridge for DOM-backed browser control
+
+## Setup
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+cp config/policy.example.toml config/policy.toml
+local-action-agent --policy config/policy.toml check
+```
+
+Start the Screen Agent DOM bridge in another terminal and load its unpacked
+Chrome extension as documented in Screen Agent.
+
+## Dry-run
+
+```bash
+local-action-agent --policy config/policy.toml run \
+  "Click the test button" \
+  --target-url "http://localhost:8000/fixtures/safe-click-fixture.html"
+```
+
+The default invocation observes and proposes one policy-approved action without
+executing it.
+
+## Execute a bounded task
+
+```bash
+local-action-agent --policy config/policy.toml run \
+  "Click the test button" \
+  --target-url "http://localhost:8000/fixtures/safe-click-fixture.html" \
+  --execute
+```
+
+`--execute` authorizes this run to execute actions that also pass the owner
+policy. It does not override denied actions or domains.
+
+## Why policy is separate from the model
+
+Models can refuse legitimate work, but they can also misunderstand instructions
+or follow hostile text embedded in a webpage. Local Action Agent solves both
+problems by making the owner's policy authoritative. The model chooses how to
+advance the task; code decides whether that action is within the authority the
+owner granted.
+
+See [`docs/architecture.md`](docs/architecture.md) and
+[`docs/security.md`](docs/security.md).
+
+## Roadmap
+
+- typed `type`, `select`, `scroll`, and `navigate` actions
+- per-workflow authorization manifests
+- form submission and communication policies
+- OpenClaw browser adapter
+- local vision escalation through `qwen2.5vl`
+- reusable workflow recording and replay
+- fixture-based browser benchmarks across local models
+
+## License
+
+MIT
