@@ -88,8 +88,6 @@ class Proposal:
             raise ValueError("action instruction must be a non-empty string")
         if len(self.instruction) > 500:
             raise ValueError("action instruction is too long")
-        if not self.target_url and not self.target_title:
-            raise ValueError("an action requires target_url or target_title")
         if self.target_url:
             parsed = urlparse(self.target_url)
             if parsed.scheme not in {"http", "https", "file"} or not parsed.hostname:

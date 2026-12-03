@@ -86,6 +86,20 @@ See [`docs/architecture.md`](docs/architecture.md) and
 Submission requires both `--execute` and `--approve-consequential`. Ordinary
 execution permission never silently expands into submission authority.
 
+## Full local-model browser verification
+
+With Ollama running and `qwen3-coder:30b` installed, this launches an isolated
+Chrome profile and local fixture, injects Screen Agent's real DOM bridge, and
+lets the local model type, select, scroll, submit, re-observe, and finish:
+
+```bash
+.venv/bin/python scripts/verify_local_browser_loop.py
+```
+
+The harness exits successfully only when the agent reports `complete` and CDP
+independently verifies the expected field values, selection, scroll position,
+and completion state. It does not use the user's normal Chrome profile.
+
 ## License
 
 MIT

@@ -38,6 +38,7 @@ class FakePlanner:
 class FakeExecutor:
     def __init__(self):
         self.executions = 0
+        self.last_proposal = None
 
     def observe(self, target_url, target_title):
         return CommandResult(0, "page state", "")
@@ -47,6 +48,7 @@ class FakeExecutor:
 
     def execute(self, proposal, approve_consequential=False):
         self.executions += 1
+        self.last_proposal = proposal
         return CommandResult(0, "executed", "")
 
 
@@ -69,6 +71,7 @@ def test_executes_then_completes():
     ).run("advance", "https://example.com", None, execute=True)
     assert result.status == "complete"
     assert executor.executions == 1
+    assert result.actions == ("click",)
 
 
 def test_repeated_action_stops():
@@ -84,10 +87,23 @@ def test_policy_denial_prevents_execution():
     executor = FakeExecutor()
     denied = Proposal("act", "click", "click Continue", "https://other.test", None, "advance")
     result = AgentLoop(policy(), FakePlanner([denied]), executor).run(
-        "advance", "https://example.com", None, execute=True
+        "advance", "https://other.test", None, execute=True
     )
     assert result.status == "denied"
     assert executor.executions == 0
+
+
+def test_loop_binds_model_action_to_trusted_run_target():
+    executor = FakeExecutor()
+    untrusted_target = Proposal(
+        "act", "click", "click Continue", "https://other.test", None, "advance"
+    )
+    result = AgentLoop(
+        policy(), FakePlanner([untrusted_target, Proposal("complete", reason="done")]), executor
+    ).run("advance", "https://example.com", None, execute=True)
+
+    assert result.status == "complete"
+    assert executor.last_proposal.target_url == "https://example.com"
 
 
 def test_submit_requires_explicit_consequential_approval():
